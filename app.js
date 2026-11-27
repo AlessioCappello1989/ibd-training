@@ -589,9 +589,11 @@ V.storico = {
     <div class="card"><h2>Allenamenti</h2>
       ${g.length ? g.map((x) => {
         const first = x.list[0], last = x.list.at(-1), many = x.list.length > 1 && dayKey(first.date) !== dayKey(last.date);
-        const up = last.kg >= first.kg;
+        // colore dell'ultimo valore rispetto all'allenamento PRECEDENTE (giorno precedente): verde = migliorato, giallo = uguale, rosso = peggiorato
+        const prev = [...x.list].reverse().find((e) => sod(e.date) < sod(last.date));
+        const cls = !prev || last.kg > prev.kg ? "" : last.kg === prev.kg ? "eq" : "dn";
         return `<button class="row" data-tg="${esc(x.key)}"><div><div class="nm">${esc(x.name)}</div><div class="tp">tocca per i dettagli</div></div>
-          <div class="val ${many ? "chg" : ""}">${many ? `<span class="a"><small>${fd(first.date)}</small><b>${num(first.kg)} kg</b></span><span class="arrow">→</span><span class="${up ? "" : "dn"}"><small>${fd(last.date)}</small><b>${num(last.kg)} kg</b></span>` : `<span><small>${fd(last.date)}</small><b>${num(last.kg)} kg</b></span>`}</div></button>
+          <div class="val ${many ? "chg" : ""}">${many ? `<span class="a"><small>${fd(first.date)}</small><b>${num(first.kg)} kg</b></span><span class="arrow">→</span><span class="${cls}"><small>${fd(last.date)}</small><b>${num(last.kg)} kg</b></span>` : `<span><small>${fd(last.date)}</small><b>${num(last.kg)} kg</b></span>`}</div></button>
           ${open[x.key] ? `<div class="det">${[...x.list].reverse().map((e) => `<div><span>${fd(e.date)} · ${e.kind === "max" ? "🏆 massimale" : `${e.reps} rip × ${e.sets}`}</span><span><b>${num(e.kg)} kg</b> <button class="x" data-del="entries:${e.id}" aria-label="Elimina">✕</button></span></div>`).join("")}</div>` : ""}`;
       }).join("") : `<p class="muted" style="margin:0">Ancora nessun allenamento salvato.</p>`}
     </div>
