@@ -105,6 +105,16 @@ label{display:block;font-size:.95rem;color:var(--muted);margin:12px 0 6px}
 .cdot.sm{width:18px;height:18px;font-size:.7rem;vertical-align:middle}
 .calsum{margin:14px 0 0;font-size:1.05rem}
 .caldet{margin-top:12px;padding:12px;border-radius:14px;background:var(--cream2);line-height:1.5}
+.brow{display:flex;align-items:center;gap:10px;padding:12px 4px;border-bottom:1px solid var(--line)}
+.brow.me{background:var(--cream2);border-radius:12px;border-bottom-color:transparent}
+.brow .rk{font-size:1.5rem;width:2.4rem;text-align:center;flex:none;font-family:var(--head);font-weight:700}
+.brow .bn{flex:1;min-width:0}
+.brow .nm{font-weight:700;font-size:1.2rem;overflow-wrap:anywhere;line-height:1.15}
+.brow .tp{color:var(--muted);font-size:.95rem;display:flex;align-items:center;gap:6px;margin-top:2px}
+.brow .bv{font-family:var(--head);font-weight:700;font-size:1.6rem;text-align:right;flex:none;line-height:1}
+.brow .bv small{display:block;font-family:var(--body);font-weight:500;font-size:.8rem;color:var(--muted);margin-top:3px}
+.brow .bac{display:inline-flex;margin-left:auto}
+.brow .bac button{font-size:1.05rem;padding:4px 7px;min-width:34px}
 .chip.on{background:var(--blue);color:#fff;border-color:var(--blue)}
 .chips.sm .chip{padding:8px 14px;font-size:1.05rem}
 .btn+.btn,.card .btn{margin-top:14px}
@@ -276,6 +286,7 @@ dialog::backdrop{background:rgba(0,0,0,.55)}
   <nav class="nav" id="nav">
     <button data-view="allena"><span>🏋️</span>Allena</button>
     <button data-view="wod"><span>🔥</span>WOD</button>
+    <button data-view="sfide"><span>🏆</span>Sfide</button>
     <button data-view="progressi"><span>📈</span>Progressi</button>
     <button data-view="storico"><span>📚</span>Storico</button>
   </nav>
@@ -295,6 +306,6 @@ dialog::backdrop{background:rgba(0,0,0,.55)}
   <button class="btn outline" id="profClose" type="button" style="font-size:1.2rem">Chiudi</button>
 </dialog>
 
-<script type="module" src="app.js?v=10"></script>
+<script type="module" src="app.js?v=12"></script>
 </body>
 </html>

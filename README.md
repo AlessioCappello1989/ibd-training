@@ -1,6 +1,6 @@
 # IBD Training
 
-Web app di allenamento (Allena · WOD · Progressi · Storico) con timer, massimali, 1RM stimato e storico.
+Web app di allenamento (Allena · WOD · Sfide · Progressi · Storico) con timer, massimali, 1RM stimato e storico.
 Login con email o Google. Dati su Firebase, codice su GitHub Pages. Nessuna build.
 
 ## File (tutti nella stessa cartella)

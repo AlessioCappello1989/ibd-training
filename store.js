@@ -84,18 +84,49 @@ export async function update(uid, col, id, patch) {
   await F.updateDoc(F.doc(db, "users", uid, col, id), patch);
 }
 
+// ---- Profilo sfide (documento "me") e classifiche pubbliche: classifica/{wodKey}/risultati/{uid}
+export async function setOwn(uid, col, id, obj) {
+  if (demo) {
+    const all = ls(uid, col).filter((x) => x.id !== id); all.push({ ...obj, id });
+    localStorage.setItem(key(uid, col), JSON.stringify(all)); return;
+  }
+  await F.setDoc(F.doc(db, "users", uid, col, id), obj);
+}
+const pubLs = (k) => JSON.parse(localStorage.getItem("ibd_pub_" + k) || "[]");
+export async function pubList(k) {
+  if (demo) return pubLs(k);
+  const snap = await F.getDocs(F.collection(db, "classifica", k, "risultati"));
+  return snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+}
+export async function pubSet(k, uid, obj) {
+  if (demo) { const a = pubLs(k).filter((x) => x.uid !== uid); a.push({ ...obj, id: uid }); localStorage.setItem("ibd_pub_" + k, JSON.stringify(a)); return; }
+  await F.setDoc(F.doc(db, "classifica", k, "risultati", uid), obj);
+}
+export async function pubDel(k, uid) {
+  if (demo) { localStorage.setItem("ibd_pub_" + k, JSON.stringify(pubLs(k).filter((x) => x.uid !== uid))); return; }
+  await F.deleteDoc(F.doc(db, "classifica", k, "risultati", uid));
+}
+export async function report(obj) {
+  if (demo) { const a = JSON.parse(localStorage.getItem("ibd_reports") || "[]"); a.push(obj); localStorage.setItem("ibd_reports", JSON.stringify(a)); return; }
+  await F.addDoc(F.collection(db, "segnalazioni"), obj);
+}
+
 // Elimina tutti i dati dell'utente e poi l'account (richiesto da Google Play)
 export async function deleteAccount(uid) {
-  const cols = ["entries", "results", "wods", "schede"];
+  const cols = ["entries", "results", "wods", "schede", "profilo"];
+  const me = demo ? ls(uid, "profilo").find((x) => x.id === "me") : null;
   if (demo) {
+    for (const k of (me && me.pub) || []) await pubDel(k, uid);
     cols.forEach((c) => localStorage.removeItem(key(uid, c)));
     localStorage.removeItem("ibd_demo_user");
     return;
   }
   const u = auth.currentUser;
-  // se l'accesso non è recente Firebase rifiuta: meglio saperlo PRIMA di cancellare i dati
   const last = Date.parse(u.metadata && u.metadata.lastSignInTime) || 0;
   if (Date.now() - last > 4 * 60 * 1000) { const e = new Error("login recente richiesto"); e.code = "auth/requires-recent-login"; throw e; }
+  // prima i risultati pubblicati in classifica
+  const prof = await F.getDoc(F.doc(db, "users", uid, "profilo", "me"));
+  for (const k of (prof.exists() && prof.data().pub) || []) await pubDel(k, uid);
   for (const c of cols) {
     const snap = await F.getDocs(F.collection(db, "users", uid, c));
     await Promise.all(snap.docs.map((d) => F.deleteDoc(d.ref)));

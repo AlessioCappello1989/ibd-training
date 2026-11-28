@@ -1,9 +1,33 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
-    // Ogni utente legge e scrive solo i propri dati (allenamenti, massimali, risultati WOD, WOD personali)
+
+    // Dati personali: ogni utente legge e scrive solo i propri
+    // (allenamenti, massimali, risultati WOD, WOD personali, schede, profilo sfide)
     match /users/{uid}/{collection}/{id} {
       allow read, write: if request.auth != null && request.auth.uid == uid;
+    }
+
+    // Sfide: classifica pubblica tra gli iscritti. Tutti gli utenti loggati la leggono,
+    // ognuno scrive/elimina SOLO il proprio risultato (documento con id = proprio uid).
+    match /classifica/{wodKey}/risultati/{uid} {
+      allow read: if request.auth != null;
+      allow create, update: if request.auth != null
+        && request.auth.uid == uid
+        && request.resource.data.uid == uid
+        && request.resource.data.nick is string
+        && request.resource.data.nick.size() >= 2 && request.resource.data.nick.size() <= 20
+        && request.resource.data.score is string && request.resource.data.score.size() <= 20
+        && request.resource.data.value is number
+        && request.resource.data.wod is string && request.resource.data.wod.size() <= 60;
+      allow delete: if request.auth != null && request.auth.uid == uid;
+    }
+
+    // Segnalazioni di contenuti inappropriati: gli utenti possono solo inviarle;
+    // le leggi tu dalla console Firebase.
+    match /segnalazioni/{id} {
+      allow create: if request.auth != null && request.resource.data.reporter == request.auth.uid;
+      allow read, update, delete: if false;
     }
   }
 }

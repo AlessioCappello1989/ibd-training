@@ -7,6 +7,7 @@ const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "
 
 let user = null, view = "allena", authMode = "in";
 let D = { entries: [], results: [], wods: [], schede: [] };
+let P = { nick: "", share: false, pub: [], blocked: [] };
 let newType = "AMRAP";
 let timerWod = null, lastElapsed = 0;
 
@@ -391,6 +392,123 @@ function planBind() {
   });
 }
 
+/* ---- SFIDE (classifiche tra iscritti) ---- */
+const wKey = (n) => String(n).toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "wod";
+const bestOf = (name) => {
+  const rs = D.results.filter((r) => r.wod === name); if (!rs.length) return null;
+  const kind = rs[0].kind;
+  return rs.reduce((a, r) => ((kind === "time" ? r.value < a.value : r.value > a.value) ? r : a));
+};
+const boardParts = (r) => {
+  if (r.kind === "rounds") { const [g, rp] = String(r.score).split("+"); return rp && +rp ? [`${g}+${rp}`, "giri + rip"] : [g, "giri"]; }
+  if (r.kind === "count") return [String(r.score), r.type === "EMOM" || r.type === "Death By" ? "minuti" : "round"];
+  return [r.score, r.kind === "time" ? "tempo" : ""];
+};
+const boardScore = (r) => {
+  if (r.kind === "rounds") { const [g, rp] = String(r.score).split("+"); return rp && +rp ? `${g} giri + ${rp} rip` : `${g} giri`; }
+  const [m, u] = boardParts(r); return u && r.kind !== "time" ? `${m} ${u}` : m;
+};
+const cleanNick = (v) => v.trim().replace(/\s+/g, " ");
+const nickOk = (v) => /^[\p{L}\p{N}][\p{L}\p{N} ._-]{1,19}$/u.test(v);
+let sf = { name: null, rows: null, loading: false, err: null };
+const saveP = () => S.setOwn(user.uid, "profilo", "me", { nick: P.nick, share: P.share, pub: P.pub, blocked: P.blocked });
+async function publishBest(name) {
+  const b = bestOf(name); if (!b) return;
+  const k = wKey(name);
+  await S.pubSet(k, user.uid, { uid: user.uid, nick: P.nick, wod: name, type: b.type, kind: b.kind, score: b.score, value: b.value, date: b.date });
+  if (!P.pub.includes(k)) { P.pub = [...P.pub, k]; await saveP(); }
+}
+async function publishAll() {
+  const names = [...new Set(D.results.map((r) => r.wod))];
+  for (const n of names) await publishBest(n);
+}
+async function retireAll() {
+  for (const k of P.pub) await S.pubDel(k, user.uid);
+  P.pub = []; P.share = false; await saveP();
+}
+async function loadBoard() {
+  if (sf.loading) return; sf.loading = true; sf.err = null;
+  try { sf.rows = await S.pubList(wKey(sf.name)); } catch (e) { sf.rows = []; sf.err = e; }
+  sf.loading = false; if (view === "sfide") renderView();
+}
+const sfErr = (e) => toast("Errore: " + (e.code === "permission-denied" ? "pubblica le nuove regole Firestore (classifica)" : e.message), true);
+
+V.sfide = {
+  html() {
+    const names = [...new Set([...allWods().map((w) => w.name)])];
+    if (!sf.name || !names.includes(sf.name)) sf.name = D.results.length ? D.results[0].wod : "Cindy";
+    const w = allWods().find((x) => x.name === sf.name), kind = w ? TYPES[w.type].kind : "rounds";
+    const mine = bestOf(sf.name);
+    const prof = !P.nick
+      ? `<h2>Sfide</h2>
+         <p class="muted">Confronta i tuoi WOD con gli altri iscritti. Attivando le sfide, il tuo <b>nickname</b> e il tuo <b>miglior risultato</b> di ogni WOD diventano visibili agli altri iscritti. Nome ed email non vengono mai mostrati. Puoi uscire quando vuoi.</p>
+         <label for="fNick">Scegli un nickname</label><input id="fNick" maxlength="20" placeholder="Es. Alessio" autocomplete="off">
+         <button class="btn primary" id="fOn">Attiva le sfide</button>`
+      : `<h2>Il tuo profilo sfide</h2>
+         <label for="fNick">Nickname (visibile agli altri)</label><input id="fNick" maxlength="20" value="${esc(P.nick)}" autocomplete="off">
+         <button class="btn outline sm" id="fNickSave">Salva nickname</button>
+         <p class="small" style="margin:12px 0 6px">${P.share ? "🟢 Sfide attive: il tuo miglior risultato di ogni WOD è in classifica." : "⚪ Sfide non attive: i tuoi risultati non sono visibili agli altri."}</p>
+         ${P.share ? `<button class="btn outline sm" id="fOff" style="color:var(--red);border-color:var(--red)">Esci dalle sfide e ritira i miei risultati</button>` : `<button class="btn primary sm" id="fOn2">Riattiva le sfide</button>`}`;
+    let rows = "";
+    if (sf.rows === null) rows = `<p class="muted" style="margin:6px 0">Carico la classifica…</p>`;
+    else {
+      const list = sf.rows.filter((r) => !P.blocked.includes(r.uid))
+        .sort((a, b) => (kind === "time" ? a.value - b.value : b.value - a.value) || a.date - b.date);
+      rows = list.length ? list.map((r, i) => {
+        const me = r.uid === user.uid, medal = ["🥇", "🥈", "🥉"][i] || `${i + 1}°`;
+        return `<div class="brow ${me ? "me" : ""}"><span class="rk">${medal}</span>
+          <div class="bn"><div class="nm">${esc(r.nick)}${me ? " (tu)" : ""}</div>
+            <div class="tp">${fd(r.date)}${me ? "" : `<span class="bac"><button data-rep="${esc(r.uid)}" aria-label="Segnala">⚑</button><button data-blk="${esc(r.uid)}" aria-label="Blocca">⛔</button></span>`}</div></div>
+          <div class="bv">${esc(boardParts(r)[0])}<small>${esc(boardParts(r)[1])}</small></div></div>`;
+      }).join("") : `<p class="muted" style="margin:6px 0">Nessuno ha ancora pubblicato un risultato per ${esc(sf.name)}. Sii il primo!</p>`;
+      if (sf.err) rows += `<p class="err" style="margin-top:8px">Classifica non disponibile: pubblica le nuove regole Firestore.</p>`;
+    }
+    const onBoard = sf.rows && sf.rows.some((r) => r.uid === user.uid);
+    const myLine = mine
+      ? `<p class="small" style="margin:12px 0 0">Il tuo miglior risultato: <b>${esc(boardScore(mine))}</b> (${fd(mine.date)})</p>
+         ${P.share && P.nick && sf.rows && !onBoard ? `<button class="btn primary sm" id="fPub">Pubblica il mio risultato</button>` : ""}`
+      : `<p class="small" style="margin:12px 0 0">Non hai ancora un risultato per ${esc(sf.name)}: registralo nella pagina WOD.</p>`;
+    const blocked = P.blocked.length ? `<p class="small" style="margin:14px 0 0">Utenti bloccati: ${P.blocked.length} · <button class="link" id="fUnblock" style="display:inline;padding:0">Sblocca tutti</button></p>` : "";
+    return `
+    <div class="card">${prof}</div>
+    <div class="card"><h2>Classifica</h2>
+      <div class="chips scroll">${names.map((n) => `<button class="chip ${n === sf.name ? "on" : ""}" data-sfw="${esc(n)}">${esc(n)}</button>`).join("")}</div>
+      <div style="margin-top:8px">${rows}</div>
+      ${myLine}${blocked}
+      <p class="small" style="margin:14px 0 0">I risultati sono inseriti dagli utenti. Se vedi un nickname o un risultato inappropriato tocca ⚑ per segnalarlo, oppure ⛔ per non vedere più quell'utente.</p>
+    </div>`;
+  },
+  bind() {
+    if (sf.rows === null) loadBoard();
+    $$("[data-sfw]").forEach((b) => (b.onclick = () => { sf.name = b.dataset.sfw; sf.rows = null; renderView(); }));
+    const on = async () => {
+      const n = cleanNick($("#fNick").value);
+      if (!nickOk(n)) return toast("Nickname da 2 a 20 caratteri: lettere, numeri, spazio . _ -", true);
+      try { P.nick = n; P.share = true; await saveP(); await publishAll(); sf.rows = null; renderView(); toast("Sfide attive ✔"); } catch (e) { sfErr(e); }
+    };
+    if ($("#fOn")) $("#fOn").onclick = on;
+    if ($("#fOn2")) $("#fOn2").onclick = on;
+    if ($("#fNickSave")) $("#fNickSave").onclick = async () => {
+      const n = cleanNick($("#fNick").value);
+      if (!nickOk(n)) return toast("Nickname da 2 a 20 caratteri: lettere, numeri, spazio . _ -", true);
+      try { P.nick = n; await saveP(); if (P.share) await publishAll(); sf.rows = null; renderView(); toast("Nickname aggiornato ✔"); } catch (e) { sfErr(e); }
+    };
+    if ($("#fOff")) $("#fOff").onclick = (ev) => arm(ev.currentTarget, "foff", async () => {
+      try { await retireAll(); sf.rows = null; renderView(); toast("Risultati ritirati dalla classifica"); } catch (e) { sfErr(e); }
+    }, "Tocca ancora per uscire");
+    if ($("#fPub")) $("#fPub").onclick = async () => { try { await publishBest(sf.name); sf.rows = null; renderView(); toast("Risultato pubblicato ✔"); } catch (e) { sfErr(e); } };
+    $$("[data-rep]").forEach((b) => (b.onclick = () => arm(b, "rep" + b.dataset.rep, async () => {
+      const r = sf.rows.find((x) => x.uid === b.dataset.rep); if (!r) return;
+      try { await S.report({ reporter: user.uid, target: r.uid, nick: r.nick, wod: sf.name, score: r.score, reason: "contenuto inappropriato", createdAt: Date.now() }); toast("Segnalazione inviata. Grazie!"); b.textContent = "✔"; b.disabled = true; }
+      catch (e) { sfErr(e); }
+    }, "Segnala?")));
+    $$("[data-blk]").forEach((b) => (b.onclick = () => arm(b, "blk" + b.dataset.blk, async () => {
+      try { P.blocked = [...P.blocked, b.dataset.blk]; await saveP(); renderView(); toast("Utente bloccato"); } catch (e) { sfErr(e); }
+    }, "Blocca?")));
+    if ($("#fUnblock")) $("#fUnblock").onclick = async () => { P.blocked = []; try { await saveP(); } catch (e) { return sfErr(e); } renderView(); toast("Utenti sbloccati"); };
+  },
+};
+
 /* ---- WOD ---- */
 V.wod = {
   html() {
@@ -441,6 +559,7 @@ V.wod = {
       if (v === null) return toast(T.kind === "time" ? "Usa il formato minuti:secondi, es. 12:34" : T.kind === "rounds" ? "Usa il formato giri+ripetizioni, es. 8+12" : "Inserisci un numero", true);
       const score = T.kind === "time" ? fmtTime(v) : T.kind === "kg" ? `${num(v)} kg` : raw.trim().replace(/\s/g, "");
       await save("results", { wod: w.name, type: w.type, kind: T.kind, score, value: v, date: Date.now() }, `Risultato salvato: ${w.name} ${score} ✔`);
+      if (P.share && P.nick) publishBest(w.name).catch(() => {});
     };
     $$("[data-t]").forEach((b) => (b.onclick = () => { newType = b.dataset.t; renderView(); }));
     $("#cSave").onclick = async () => {
@@ -626,8 +745,10 @@ async function save(col, obj, msg) {
   catch (e) { toast("Errore di salvataggio: " + (e.code === "permission-denied" ? "regole Firestore non pubblicate" : e.message), true); }
 }
 async function reload() {
-  const [entries, results, wods, schede] = await Promise.all(["entries", "results", "wods", "schede"].map((c) => S.list(user.uid, c)));
+  const [entries, results, wods, schede, prof] = await Promise.all(["entries", "results", "wods", "schede", "profilo"].map((c) => S.list(user.uid, c)));
   D = { entries, results, wods, schede };
+  const me = prof.find((x) => x.id === "me") || {};
+  P = { nick: me.nick || "", share: !!me.share, pub: me.pub || [], blocked: me.blocked || [] };
 }
 function renderView() {
   const y = scrollY;
@@ -640,9 +761,9 @@ function go(v) { view = v; renderView(); scrollTo(0, 0); }
 $$("#nav button").forEach((b) => (b.onclick = () => go(b.dataset.view)));
 
 let armKey = null, armT;
-function arm(btn, key, fn) {
+function arm(btn, key, fn, label = "Elimina?") {
   if (armKey !== key) {
-    armKey = key; const old = btn.textContent; btn.textContent = "Elimina?"; btn.style.fontSize = ".95rem";
+    armKey = key; const old = btn.textContent; btn.textContent = label; btn.style.fontSize = ".95rem";
     clearTimeout(armT); armT = setTimeout(() => { armKey = null; if (btn.isConnected) { btn.textContent = old; btn.style.fontSize = ""; } }, 2500);
     return;
   }
