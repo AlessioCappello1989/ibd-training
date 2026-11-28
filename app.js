@@ -410,7 +410,7 @@ const boardScore = (r) => {
 };
 const cleanNick = (v) => v.trim().replace(/\s+/g, " ");
 const nickOk = (v) => /^[\p{L}\p{N}][\p{L}\p{N} ._-]{1,19}$/u.test(v);
-let sf = { name: null, rows: null, loading: false, err: null };
+let sf = { name: null, rows: null, loading: false, err: null, open: true };
 const saveP = () => S.setOwn(user.uid, "profilo", "me", { nick: P.nick, share: P.share, pub: P.pub, blocked: P.blocked });
 async function publishBest(name) {
   const b = bestOf(name); if (!b) return;
@@ -469,18 +469,16 @@ V.sfide = {
          ${P.share && P.nick && sf.rows && !onBoard ? `<button class="btn primary sm" id="fPub">Pubblica il mio risultato</button>` : ""}`
       : `<p class="small" style="margin:12px 0 0">Non hai ancora un risultato per ${esc(sf.name)}: registralo nella pagina WOD.</p>`;
     const blocked = P.blocked.length ? `<p class="small" style="margin:14px 0 0">Utenti bloccati: ${P.blocked.length} · <button class="link" id="fUnblock" style="display:inline;padding:0">Sblocca tutti</button></p>` : "";
+    const note = `<p class="small" style="margin:14px 0 0">I risultati sono inseriti dagli utenti. Se vedi un nickname o un risultato inappropriato tocca ⚑ per segnalarlo, oppure ⛔ per non vedere più quell'utente.</p>`;
+    const pick = `<div class="sfselw"><select id="sfSel" aria-label="Scegli il WOD">${names.map((n) => `<option value="${esc(n)}" ${n === sf.name ? "selected" : ""}>${esc(n)}</option>`).join("")}</select></div>`;
+    const body = `${pick}<div style="margin-top:10px">${rows}</div>${myLine}${blocked}${note}`;
     return `
     <div class="card">${prof}</div>
-    <div class="card"><h2>Classifica</h2>
-      <div class="chips scroll">${names.map((n) => `<button class="chip ${n === sf.name ? "on" : ""}" data-sfw="${esc(n)}">${esc(n)}</button>`).join("")}</div>
-      <div style="margin-top:8px">${rows}</div>
-      ${myLine}${blocked}
-      <p class="small" style="margin:14px 0 0">I risultati sono inseriti dagli utenti. Se vedi un nickname o un risultato inappropriato tocca ⚑ per segnalarlo, oppure ⛔ per non vedere più quell'utente.</p>
-    </div>`;
+    <div class="card"><h2>Classifica</h2>${body}</div>`;
   },
   bind() {
     if (sf.rows === null) loadBoard();
-    $$("[data-sfw]").forEach((b) => (b.onclick = () => { sf.name = b.dataset.sfw; sf.rows = null; renderView(); }));
+    if ($("#sfSel")) $("#sfSel").onchange = (e) => { sf.name = e.target.value; sf.rows = null; renderView(); };
     const on = async () => {
       const n = cleanNick($("#fNick").value);
       if (!nickOk(n)) return toast("Nickname da 2 a 20 caratteri: lettere, numeri, spazio . _ -", true);
